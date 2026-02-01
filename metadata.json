@@ -1,0 +1,5 @@
+{
+  "name": "LeadsInbox AI",
+  "description": "Intelligent lead classification system using Gemini AI to prioritize sales opportunities.",
+  "requestFramePermissions": []
+}
