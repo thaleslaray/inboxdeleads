@@ -1,9 +1,6 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import { Priority } from "../types";
-
-// Note: In a real app, never expose keys in client-side code. 
-// This is for demonstration using the injected environment variable.
-const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+import { settingsService, SETTINGS_KEYS } from "./settingsService";
 
 const modelId = "gemini-2.5-flash-preview";
 
@@ -13,12 +10,53 @@ export interface ClassificationResult {
   reasoning: string;
 }
 
+// Simple heuristic classification
+const classifyWithHeuristics = (message: string): ClassificationResult => {
+  const lowerMessage = message.toLowerCase();
+
+  const hotKeywords = ['urgente', 'orçamento', 'preço', 'demo', 'licença', 'comprar', 'contratar', 'fechar', 'aprovar', 'budget', 'urgent'];
+  const coldKeywords = ['descadastrar', 'unsubscribe', 'spam', 'cancelar', 'não quero', 'ebook', 'download'];
+
+  const hasHotKeyword = hotKeywords.some(kw => lowerMessage.includes(kw));
+  const hasColdKeyword = coldKeywords.some(kw => lowerMessage.includes(kw));
+
+  if (hasColdKeyword) {
+    return { priority: Priority.COLD, confidence: 70, reasoning: 'Detected cold keywords in message' };
+  }
+
+  if (hasHotKeyword) {
+    return { priority: Priority.HOT, confidence: 75, reasoning: 'Detected urgency/purchase intent keywords' };
+  }
+
+  return { priority: Priority.WARM, confidence: 60, reasoning: 'Default classification - requires manual review' };
+};
+
 export const classifyLeadMessage = async (
   name: string,
   company: string,
   message: string
 ): Promise<ClassificationResult> => {
+  // Try to get API key from database settings
+  let apiKey = import.meta.env.VITE_GEMINI_API_KEY;
+
   try {
+    const savedKey = await settingsService.get(SETTINGS_KEYS.GEMINI_API_KEY);
+    if (savedKey) {
+      apiKey = savedKey;
+    }
+  } catch (error) {
+    console.warn('Could not fetch API key from settings:', error);
+  }
+
+  // If no API key, use heuristic classification
+  if (!apiKey) {
+    console.warn('Gemini AI not configured. Using heuristic classification.');
+    return classifyWithHeuristics(message);
+  }
+
+  try {
+    const ai = new GoogleGenAI({ apiKey });
+
     const prompt = `
       Analyze the following inbound sales lead message.
       Lead Name: ${name}
@@ -66,11 +104,6 @@ export const classifyLeadMessage = async (
     };
   } catch (error) {
     console.error("Gemini Classification Error:", error);
-    // Fallback
-    return {
-      priority: Priority.WARM,
-      confidence: 50,
-      reasoning: "Error connecting to AI service, manual review required.",
-    };
+    return classifyWithHeuristics(message);
   }
 };
